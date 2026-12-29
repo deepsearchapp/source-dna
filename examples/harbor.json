@@ -1,0 +1,22 @@
+[
+  {
+    "id": "wire",
+    "published": "2026-05-10T07:00:00Z",
+    "text": "The harbor ferry will carry bicycles for free on weekdays this summer. Riders must collect a green paper ticket from the booth beside the clock before boarding.\nThe trial runs until the last Friday in August. Staff will record how many spaces are left on each crossing."
+  },
+  {
+    "id": "daily",
+    "published": "2026-05-10T08:30:00Z",
+    "credits": ["wire"],
+    "text": "Commuters can leave the car at home.\nThe harbor ferry will carry bicycles for free on weekdays this summer. Riders must collect a green paper ticket from the booth beside the clock before boarding.\nThe trial runs until the last Friday in August. Staff will record how many spaces are left on each crossing."
+  },
+  {
+    "id": "radio",
+    "published": "2026-05-10T10:00:00Z",
+    "text": "In transit news today, the harbor ferry will carry bicycles for free on weekdays this summer. Riders must collect a green paper ticket from the booth beside the clock before boarding.\nThe trial ends in August. Staff will record how many spaces are left on each crossing."
+  },
+  {
+    "id": "dock",
+    "text": "At seven this morning a crew member waved six cyclists aboard without charging them. Two more arrived after the gate closed. We counted eight new racks below deck and a sign advertising free weekday trips through August."
+  }
+]

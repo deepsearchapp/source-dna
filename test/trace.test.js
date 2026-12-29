@@ -1,0 +1,110 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { trace } from "../src/trace.js";
+
+const words = (prefix, n = 30) => Array.from({ length: n }, (_, i) => prefix + i).join(" ");
+const a = words("a");
+const b = words("b");
+const compare = (...texts) => trace(texts.map((text, i) => ({ id: String(i), text })));
+const early = "2024-02-29T00:00:00Z";
+const late = "2024-03-01T00:00:00Z";
+
+test("exact threshold, including the final token", () => {
+  for (const n of [23, 24, 25]) {
+    const text = words("k", n);
+    const r = compare(text, text);
+    assert.equal(r.pairs.length, Number(n >= 24));
+    assert.equal(r.documents[0].limited, n < 24);
+    if (n >= 24) assert.deepEqual(r.pairs[0].coveredWords, [n, n]);
+  }
+});
+
+test("edited lead and Unicode normalization preserve line references", () => {
+  const accented = "café réseau " + a;
+  const [e] = compare(accented, "BREAKING\r\n\n" + accented.toUpperCase().normalize("NFD").replaceAll(" ", ", ")).pairs[0].evidence;
+  assert.deepEqual(e.right, { lines: [3, 3], words: [2, 33] });
+  assert.deepEqual(e.left, { lines: [1, 1], words: [1, 32] });
+});
+
+test("cut and reordered sections stay separate", () => {
+  const [p] = compare(a + " " + b, b + " " + a).pairs;
+  assert.equal(p.runs, 2);
+  assert.equal(p.evidence[0].right.words[0], 31);
+  assert.equal(p.coveredWords[1], 60);
+});
+
+test("an inserted negation breaks the match at that word", () => {
+  const [p] = compare(a + " " + b, a + " not " + b).pairs;
+  assert.deepEqual(p.evidence.map(e => e.right.words), [[1, 30], [32, 61]]);
+  assert.deepEqual(p.coveredWords, [60, 60]);
+});
+
+test("duplicate passages do not multiply counts", () => {
+  assert.equal(compare(a, a + " " + a).pairs.length, 0);
+  assert.equal(compare("ha ".repeat(100), "ha ".repeat(100)).documents[0].limited, true);
+});
+
+test("a roundup matches two stories without connecting them", () => {
+  const r = compare(a, a + " " + b, b);
+  assert.deepEqual(r.pairs.map(p => p.ids), [["0", "1"], ["1", "2"]]);
+  assert.equal(r.documents[1].sharedWords, 60);
+  assert.equal(r.documents[1].matches.length, 2);
+});
+
+test("overlapping positions across three copies are counted once", () => {
+  assert.deepEqual(compare(a, a, a).documents.map(d => d.sharedWords), [30, 30, 30]);
+});
+
+test("long common passage in longer articles stays partial", () => {
+  const [p] = compare(a + " " + b, a + " " + words("c")).pairs;
+  assert.equal(p.level, "partial");
+  assert.equal(compare(a, a + " " + b).pairs[0].level, "substantial");
+});
+
+test("only three longest spans returned, all count", () => {
+  const chunks = [20, 22, 21, 23].map((n, i) => words("part" + i + "x", n));
+  const [p] = compare(chunks.join(" alpha "), chunks.join(" beta ")).pairs;
+  assert.deepEqual(p.evidence.map(e => e.length), [23, 22, 21]);
+  assert.equal(p.runs, 4);
+  assert.equal(p.coveredWords[0], 86);
+});
+
+test("dates and supplied credit remain separate from wording", () => {
+  const r = trace([{ id: "x", text: a, credits: ["y"], published: early },
+    { id: "y", text: a, published: late }, { id: "z", text: a, published: early }]);
+  assert.deepEqual(r.pairs.map(p => p.earlier), ["x", null, "z"]);
+  assert.equal(r.attributions[0].laterCredit, true);
+  assert.equal(r.attributions[0].circular, false);
+  assert.equal(compare(a, a).pairs[0].earlier, null);
+});
+
+test("indirect circular credits even with no overlap", () => {
+  const r = trace([{ id: "x", text: a, credits: ["y"] }, { id: "y", text: b, credits: ["z"] },
+    { id: "z", text: words("c"), credits: ["x"] }]);
+  assert.ok(r.attributions.every(edge => edge.circular && !edge.matched));
+  assert.equal(r.pairs.length, 0);
+});
+
+test("reject invalid metadata rather than dropping it", () => {
+  for (const override of [{ id: "y" }, { id: "bad\nname" }, { text: "..." }, { file: "file" },
+    { credits: ["x"] }, { credits: ["missing"] }, { credits: ["y", "y"] },
+    { published: "2025-02-29T00:00:00Z" }, { published: "noon" }]) {
+    assert.throws(() => trace([{ id: "x", text: a, ...override }, { id: "y", text: b }]));
+  }
+});
+
+test("enforce workload bounds", () => {
+  assert.throws(() => compare(a));
+  assert.throws(() => compare(...Array(41).fill(a)));
+  assert.throws(() => compare("x ".repeat(100000), a), /100000/);
+  assert.throws(() => compare("x".repeat(513), b), /Oversized/);
+});
+
+test("full sequence equality recovers ambiguous regions between unique anchors", () => {
+  const text = a + " " + "repeat ".repeat(60) + b;
+  const [p] = compare(text, text.toUpperCase()).pairs;
+  assert.equal(p.sameWords, true);
+  assert.deepEqual(p.coveredWords, [120, 120]);
+  assert.equal(p.runs, 1);
+  assert.equal(compare(a, a + " extra").pairs[0].sameWords, false);
+});

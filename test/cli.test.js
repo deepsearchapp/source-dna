@@ -1,0 +1,59 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const run = (args, input = "") => spawnSync(process.execPath, ["src/cli.js", ...args], {
+  cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8", input
+});
+
+test("demo result, no excerpt by default", () => {
+  const { status, stdout, stderr } = run(["demo", "--json"]);
+  assert.equal(status, 0);
+  assert.equal(stderr, "");
+  assert.ok(!stdout.includes("bicycles"));
+  const report = JSON.parse(stdout);
+  assert.equal(report.schema, "source-dna/1");
+  assert.equal(report.pairs.length, 3);
+  assert.deepEqual(report.documents.map(d => d.sharedWords), [47, 47, 42, 0]);
+  assert.equal(report.attributions[0].matched, true);
+});
+
+test("opt-in previews and check exit", () => {
+  const r = run(["--check", "trace", "examples/harbor.json", "--excerpts"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /bicycles/);
+  assert.match(r.stdout, /L2–3 words 8–54/);
+});
+
+test("stdin with insufficient evidence", () => {
+  const r = run(["trace", "-", "--check"], JSON.stringify([{ id: "a", text: "yes" }, { id: "b", text: "no" }]));
+  assert.equal(r.status, 3);
+  assert.match(r.stdout, /limited input/);
+});
+
+test("file names are omitted and long distinct files pass", () => {
+  const r = run(["files", "LICENSE", "examples/harbor.json", "--json", "--check"]);
+  assert.equal(r.status, 0);
+  assert.ok(!r.stdout.includes("LICENSE"));
+  assert.equal(JSON.parse(r.stdout).documents[0].id, "doc1");
+});
+
+test("malformed input never echoes source text", () => {
+  for (const input of ["secret", Buffer.from([255]), "secret".repeat(360000)]) {
+    const r = run(["trace", "-", "--json"], input);
+    assert.equal(r.status, 2);
+    assert.equal(r.stdout, "");
+    assert.ok(!JSON.parse(r.stderr).error.includes("secret"));
+  }
+});
+
+test("invalid paths and options give usage errors", () => {
+  for (const args of [["trace", "missing"], ["files", "only"], ["demo", "--typo"], ["unknown"]])
+    assert.equal(run(args).status, 2);
+});
+
+test("version and help", () => {
+  assert.equal(run(["--version"]).stdout.trim(), "1.0.0");
+  assert.match(run(["--help"]).stdout, /source-dna trace/);
+});

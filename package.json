@@ -1,0 +1,13 @@
+{
+  "name": "@deepsearchapp/source-dna",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Find shared passages across articles before counting citations.",
+  "type": "module",
+  "bin": { "source-dna": "src/cli.js" },
+  "engines": { "node": ">=22" },
+  "license": "MIT",
+  "repository": "github:deepsearchapp/source-dna",
+  "scripts": { "test": "node --test test/*.test.js" },
+  "files": ["src", "art/cover.jpg", "SKILL.md", "examples"]
+}

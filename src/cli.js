@@ -1,0 +1,102 @@
+#!/usr/bin/env node
+import { createReadStream, readFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import { trace } from "./trace.js";
+
+const help = `Source DNA • compare saved articles locally
+
+  source-dna demo
+  source-dna trace articles.json
+  source-dna trace -                    read JSON from stdin
+  source-dna files first.txt next.txt   IDs follow argument order (doc1, doc2…)
+
+  --json         machine-readable report
+  --excerpts     include up to 16 words per passage, punctuation removed
+  --check        exit 1 for any reported overlap, 3 for limited input alone
+  --version      print version
+  --help         show this help
+
+JSON input is an array of {id, text, published?, credits?}.
+Use UTC timestamps like 2026-01-01T12:00:00Z and an array of IDs for credits.
+No downloads. Pass only plain text or JSON you can use.`;
+
+let remaining = 2 * 1024 * 1024;
+
+async function read(path) {
+  const chunks = [];
+  try {
+    for await (const chunk of path === "-" ? process.stdin : createReadStream(path)) {
+      remaining -= chunk.length;
+      if (remaining < 0) throw Error();
+      chunks.push(chunk);
+    }
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+    if (!text.includes("\0")) return text;
+  } catch {
+    if (remaining < 0) throw Error("Inputs exceed 2 MiB total.");
+  }
+  throw Error("Cannot read input. Check the path and UTF-8 encoding.");
+}
+
+async function input(command, args) {
+  if (command === "files" && args.length >= 2 && args.length <= 40 && !args.includes("-")) {
+    const rows = [];
+    for (const path of args) rows.push({ id: "doc" + (rows.length + 1), text: await read(path) });
+    return rows;
+  }
+  let data;
+  if (command === "demo" && !args.length)
+    data = await read(new URL("../examples/harbor.json", import.meta.url));
+  else if (command === "trace" && args.length === 1)
+    data = await read(args[0]);
+  else throw Error("Expected demo, trace FILE or files FILE FILE … See --help.");
+  try { return JSON.parse(data); }
+  catch { throw Error("Invalid JSON. See examples/harbor.json."); }
+}
+
+function display({ documents, pairs, attributions, caution }) {
+  const result = [documents.length + " documents · " + pairs.length + (pairs.length === 1 ? " matching pair" : " matching pairs"), ""];
+  for (const d of documents) {
+    result.push(d.id + "  " + d.sharedWords + "/" + d.words + " words shared" +
+      (d.limited ? "  [limited input]" : "") +
+      (d.credits.length ? "  credits " + d.credits.join(", ") : ""));
+  }
+  for (const edge of attributions) {
+    const flags = [];
+    if (edge.circular) flags.push("circular credit");
+    if (edge.laterCredit) flags.push("credited document dated later");
+    if (!edge.matched) flags.push("no qualifying overlap");
+    if (flags.length) result.push("  Review " + edge.from + " → " + edge.to + "  " + flags.join(", "));
+  }
+  for (const p of pairs) {
+    const amount = p.coveredWords.map((n, i) => n + "/" + p.totalWords[i]).join(" and ");
+    result.push("", p.ids.join(" ↔ ") + "  " + (p.sameWords ? "same word sequence" : p.level) + "  " + amount +
+      (p.earlier ? "  earlier date on " + p.earlier : "  order unknown"));
+    for (const e of p.evidence) {
+      const location = side => "L" + [...new Set(side.lines)].join("–") + " words " + side.words.join("–");
+      result.push("  " + location(e.left) + " ↔ " + location(e.right));
+      if (e.preview) result.push("    " + e.preview + (e.length > 16 ? " …" : ""));
+    }
+  }
+  return [...result, "", caution].join("\n");
+}
+
+async function main() {
+  let parsed;
+  try {
+    const options = Object.fromEntries(["help", "version", "check", "json", "excerpts"].map(k => [k, { type: "boolean" }]));
+    parsed = parseArgs({ allowPositionals: true, options });
+  } catch { throw Error("Invalid option. See --help."); }
+  const { values, positionals: [command, ...args] } = parsed;
+  if (values.help || process.argv.length === 2) return console.log(help);
+  if (values.version) return console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url))).version);
+  const report = trace(await input(command, args), values);
+  console.log(values.json ? JSON.stringify(report, null, 2) : display(report));
+  if (values.check) process.exitCode = report.pairs.length ? 1 : report.documents.some(d => d.limited) ? 3 : 0;
+}
+
+main().catch(error => {
+  const message = error.message;
+  console.error(process.argv.includes("--json") ? JSON.stringify({ error: message }) : "source-dna: " + message);
+  process.exitCode = 2;
+});
