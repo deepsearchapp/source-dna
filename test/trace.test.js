@@ -39,6 +39,17 @@ test("an inserted negation breaks the match at that word", () => {
   assert.deepEqual(p.coveredWords, [60, 60]);
 });
 
+test("a phrase that occurs twice does not split the passage around it", () => {
+  const phrase = words("p", 9);
+  const text = [a, phrase, b, phrase, words("c")].join(" ");
+  const [p] = compare(text, "lead " + text).pairs;
+  assert.equal(p.runs, 1);
+  assert.deepEqual(p.evidence, [{ length: 108,
+    left: { words: [1, 108], lines: [1, 1] }, right: { words: [2, 109], lines: [1, 1] } }]);
+  const [edited] = compare(text, text.replace("b5", "x")).pairs;
+  assert.deepEqual(edited.evidence.map(e => e.left.words), [[46, 108], [1, 44]]);
+});
+
 test("duplicate passages do not multiply counts", () => {
   assert.equal(compare(a, a + " " + a).pairs.length, 0);
   assert.equal(compare("ha ".repeat(100), "ha ".repeat(100)).documents[0].limited, true);
