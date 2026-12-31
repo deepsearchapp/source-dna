@@ -59,7 +59,7 @@ The CLI reads 2–40 documents, up to 2 MiB and 100,000 words in total. A token 
 Take the pair `wire ↔ radio`. The first passage spans words 1–29 of the wire and 5–33 of the script. Open the original lines to see punctuation, context and any edits around the match. Check the byline, credit and publication history before counting separate confirmations.
 
 1. Split on punctuation and whitespace, keeping runs of Unicode letters, numbers and combining marks. Normalize each word to NFC and lowercase it.
-2. Align windows of eight consecutive words that occur once on each side. Join adjacent windows if they advance together. This can recover sections that changed order.
+2. Align windows of eight consecutive words that occur once on each side. Join overlapping or adjacent windows if they advance together, so a phrase that occurs twice doesn't split the passage around it. This can recover sections that changed order.
 3. Require at least 12 matching unique windows and 24 covered word positions on each side. When the full word sequences agree and there are enough anchors, include repeated sections too. Otherwise ambiguous windows are skipped.
 4. Count each position once. A pair is `substantial` if the passages cover at least 55% of **either** text, so a short bulletin inside a long roundup can qualify. Other reported pairs are `partial`. These are review thresholds, not probabilities.
 

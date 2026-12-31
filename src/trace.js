@@ -70,16 +70,17 @@ function covered(mask) {
 function compare(a, b, excerpts) {
   const hits = [];
   let anchors = 0;
-  // Map insertion order follows the left document. Only consecutive positions
-  // on BOTH sides extend a run. Edits and rearrangements split the evidence.
+  // Map insertion order follows the left document. Windows that overlap or touch
+  // at the same offset on BOTH sides extend a run, so a phrase that occurs twice
+  // does not split it. Edits and rearrangements split the evidence.
   for (const [key, i] of a.anchors) {
     if (i < 0) continue;
     const j = b.anchors.get(key);
     if (j === undefined || j < 0) continue;
     anchors++;
     const prev = hits.at(-1);
-    if (prev && i === prev.i + prev.n - WIDTH + 1 && j === prev.j + prev.n - WIDTH + 1)
-      prev.n++;
+    if (prev && i - prev.i === j - prev.j && i <= prev.i + prev.n)
+      prev.n = i - prev.i + WIDTH;
     else hits.push({ i, j, n: WIDTH });
   }
   if (anchors < MIN_ANCHORS) return;
