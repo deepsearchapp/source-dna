@@ -9,7 +9,7 @@ Free, offline and dependency-free. Node.js 22+ · [Agent instructions](SKILL.md)
 ## Try it in a minute
 
 ```sh
-git clone --depth 1 --branch v1.2.0 https://github.com/deepsearchapp/source-dna.git
+git clone --depth 1 --branch v1.3.0 https://github.com/deepsearchapp/source-dna.git
 cd source-dna
 node src/cli.js demo --excerpts
 ```
@@ -94,11 +94,11 @@ Normal success exits 0. With `--check`, any qualifying pair exits 1, otherwise l
 
 ## Install the release package locally
 
-Download the tarball and SHA256SUMS from [v1.2.0](https://github.com/deepsearchapp/source-dna/releases/tag/v1.2.0). In an empty directory with those files, run
+Download the tarball and SHA256SUMS from [v1.3.0](https://github.com/deepsearchapp/source-dna/releases/tag/v1.3.0). In an empty directory with those files, run
 
 ```sh
-grep '  deepsearchapp-source-dna-1.2.0.tgz$' SHA256SUMS | shasum -a 256 -c -
-npm install --offline --ignore-scripts --no-audit --no-fund ./deepsearchapp-source-dna-1.2.0.tgz
+grep '  deepsearchapp-source-dna-1.3.0.tgz$' SHA256SUMS | shasum -a 256 -c -
+npm install --offline --ignore-scripts --no-audit --no-fund ./deepsearchapp-source-dna-1.3.0.tgz
 ./node_modules/.bin/source-dna demo
 ```
 
