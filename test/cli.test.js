@@ -71,6 +71,6 @@ test("invalid paths and options give usage errors", () => {
 });
 
 test("version and help", () => {
-  assert.equal(run(["--version"]).stdout.trim(), "1.0.0");
+  assert.equal(run(["--version"]).stdout.trim(), "1.1.0");
   assert.match(run(["--help"]).stdout, /source-dna trace/);
 });
