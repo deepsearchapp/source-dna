@@ -22,7 +22,7 @@ No downloads. Pass only plain text or JSON you can use.`;
 
 let remaining = 2 * 1024 * 1024;
 
-async function read(path) {
+async function read(path, name = "input") {
   const chunks = [];
   try {
     for await (const chunk of path === "-" ? process.stdin : createReadStream(path)) {
@@ -30,18 +30,23 @@ async function read(path) {
       if (remaining < 0) throw Error();
       chunks.push(chunk);
     }
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+    const bytes = Buffer.concat(chunks);
+    const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : "utf-8";
+    const text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
     if (!text.includes("\0")) return text;
   } catch {
     if (remaining < 0) throw Error("Inputs exceed 2 MiB total.");
   }
-  throw Error("Cannot read input. Check the path and UTF-8 encoding.");
+  throw Error("Cannot read " + name + ". Check the path and save the text as UTF-8.");
 }
 
 async function input(command, args) {
   if (command === "files" && args.length >= 2 && args.length <= 40 && !args.includes("-")) {
     const rows = [];
-    for (const path of args) rows.push({ id: "doc" + (rows.length + 1), text: await read(path) });
+    for (const path of args) {
+      const id = "doc" + (rows.length + 1);
+      rows.push({ id, text: await read(path, id) });
+    }
     return rows;
   }
   let data;
