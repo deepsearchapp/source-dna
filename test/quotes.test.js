@@ -22,4 +22,7 @@ test("a quotation of several paragraphs opens each of them", () => {
   assert.equal(quoted("“One two.\n“Three,” he said.\nFour."), "One two Three");
   assert.equal(quoted("“One two.\n\n“Three\nfour,” he said."), "One two Three four");
   assert.equal(quoted("A mark that “never closes.\nThe next line has “one quote.”"), "one quote");
+  // An empty line somewhere in an article does not join its other paragraphs.
+  const long = " word".repeat(30);
+  assert.equal(quoted("“One two" + long + ".\n“Three,” he said" + long + ".\n\nFour" + long + "."), "One two" + long + " Three");
 });

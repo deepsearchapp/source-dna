@@ -44,7 +44,9 @@ function singleMarks(text, inside, fill) {
 // where it began, or the next paragraph opens with another mark.
 export function quotations(text) {
   const quoted = new Uint8Array(text.length);
-  const parts = text.split(/\n[^\S\n]*\n/u.test(text) ? /(\n\s*\n)/u : /(\n)/u);
+  // An empty line ends a paragraph, unless most of the text is in lines so long that each of them is one.
+  const long = text.match(/[^\n]{120,}/gu)?.join("").length ?? 0;
+  const parts = text.split(/\n[^\S\n]*\n/u.test(text) && long * 2 < text.length ? /(\n\s*\n)/u : /(\n\s*)/u);
   let offset = 0;
   for (const [i, part] of parts.entries()) {
     const at = offset;

@@ -4,7 +4,7 @@ import { quotations } from "./quotes.js";
 const MIN_WORDS = 24;
 const MIN_WORTH = 12;
 const SUBSTANTIAL = 0.55;
-const limits = { documents: 40, words: 100000 };
+const limits = { documents: 40, words: 100000, differences: 50 };
 const fields = new Set(["id", "text", "published", "credits"]);
 
 function timestamp(value) {
@@ -46,7 +46,7 @@ function prepare(rows) {
     const inside = quotations(plain);
     for (const token of tokens) token.quoted = inside[token.index];
     const words = tokens.map(t => t.raw.normalize("NFC").toLowerCase());
-    return { id, published, credits, tokens, words, windows: windows(words),
+    return { id, published, credits, plain, tokens, words, windows: windows(words),
       shared: new Uint8Array(words.length), quoted: new Uint8Array(words.length) };
   });
   for (const doc of docs)
@@ -90,6 +90,36 @@ function longest(a, b, spans, excerpts) {
     });
 }
 
+// Up to 16 words as they are in the text. Where only a part of a word or an amount differs,
+// the whole of it is shown, as in can't or $1,500.
+function quote({ plain, tokens }, { words: [first, last] }) {
+  const from = tokens[first - 1].index, end = tokens[Math.min(last, first + 15) - 1], to = end.index + end.raw.length;
+  const [before] = plain.slice(Math.max(from - 12, 0), from).match(/\S*$/);
+  const [after] = plain.slice(to, to + 12).match(/^\S*/);
+  return (before + plain.slice(from, to) + after).replace(/\s+/g, " ").replace(/\p{C}/gu, "").slice(0, 200);
+}
+
+// Everything that two texts don't share, in the order of the left one. What lies between the same
+// two runs on both sides belongs together. Where one text has more than the other, one side is null.
+function differences(a, b, runs) {
+  const first = { i: 0, j: 0, n: 0 }, end = { i: a.words.length, j: b.words.length, n: 0 };
+  const gaps = (doc, side) => [...runs, end].sort((x, y) => x[side] - y[side]).map((after, k, order) => {
+    const before = order[k - 1] ?? first, start = before[side] + before.n, length = after[side] - start;
+    return { before, after, part: length ? range(doc, start, length) : null };
+  });
+  const right = new Map(gaps(b, "j").map(gap => [gap.before, gap]));
+  const list = gaps(a, "i").map(({ before, after, part }) => {
+    const other = right.get(before);
+    if (other.after !== after) return { before, left: part, right: null };
+    right.delete(before);
+    return { before, left: part, right: other.part };
+  });
+  for (const { before, part } of right.values()) list.push({ before, left: null, right: part });
+  return list.filter(({ left, right }) => left || right)
+    .sort((x, y) => x.before.i + x.before.n - y.before.i - y.before.n)
+    .map(({ left, right }) => ({ left, right }));
+}
+
 function compare(a, b, excerpts) {
   const passages = findPassages(a, b);
   if (!qualifies(passages)) return;
@@ -111,6 +141,8 @@ function compare(a, b, excerpts) {
   // The other shared words have to be few, and also a small part of the shorter text.
   const shorter = Math.min(a.words.length, b.words.length), others = words - quotedWords;
   const quotesOnly = !sameWords && others < MIN_WORDS && others <= SUBSTANTIAL * (shorter - quotedWords);
+  const different = differences(a, b, runs);
+  const shown = (doc, part) => part && excerpts ? { ...part, preview: quote(doc, part) } : part;
   const earlier = a.published && b.published && a.published !== b.published
     ? (a.published < b.published ? a.id : b.id) : null;
   return {
@@ -122,7 +154,10 @@ function compare(a, b, excerpts) {
     earlier,
     passages: longest(a, b, spans, excerpts),
     runs: runs.length,
-    evidence: longest(a, b, runs.map(run => [run]), excerpts)
+    evidence: longest(a, b, runs.map(run => [run]), excerpts),
+    differences: different.slice(0, limits.differences)
+      .map(({ left, right }) => ({ left: shown(a, left), right: shown(b, right) })),
+    moreDifferences: Math.max(different.length - limits.differences, 0)
   };
 }
 
