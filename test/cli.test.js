@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const run = (args, input = "") => spawnSync(process.execPath, ["src/cli.js", ...args], {
@@ -54,6 +57,22 @@ test("file names are omitted and long distinct files pass", () => {
   assert.equal(r.status, 0);
   assert.ok(!r.stdout.includes("LICENSE"));
   assert.equal(JSON.parse(r.stdout).documents[0].id, "doc1");
+});
+
+test("a text file from Windows PowerShell works, other encodings are refused by ID", t => {
+  const dir = mkdtempSync(join(tmpdir(), "source-dna-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const text = Array.from({ length: 30 }, (_, i) => "café" + i).join(" ");
+  const save = (name, ...data) => {
+    writeFileSync(join(dir, name), ...data);
+    return join(dir, name);
+  };
+  const plain = save("plain.txt", text);
+  const r = run(["files", plain, save("powershell.txt", "\ufeff" + text, "utf16le"), "--json"]);
+  assert.equal(JSON.parse(r.stdout).pairs[0].sameWords, true);
+  const other = run(["files", plain, save("latin1.txt", text, "latin1")]);
+  assert.equal(other.status, 2);
+  assert.match(other.stderr, /Cannot read doc2\./);
 });
 
 test("malformed input never echoes source text", () => {
