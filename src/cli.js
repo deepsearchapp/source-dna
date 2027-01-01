@@ -17,7 +17,8 @@ const help = `Source DNA • compare saved articles locally
   --help         show this help
 
 JSON input is an array of {id, text, published?, credits?}.
-Use UTC timestamps like 2026-01-01T12:00:00Z and an array of IDs for credits.
+published is a UTC timestamp like 2026-01-01T12:00:00Z or a day like 2026-01-01.
+credits is an array of IDs.
 No downloads. Pass only plain text or JSON you can use.`;
 
 let remaining = 2 * 1024 * 1024;

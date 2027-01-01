@@ -7,11 +7,23 @@ const SUBSTANTIAL = 0.55;
 const limits = { documents: 40, words: 100000, differences: 50 };
 const fields = new Set(["id", "text", "published", "credits"]);
 
-function timestamp(value) {
+// A time in UTC such as 2026-05-12T07:00:00Z, or a day such as 2026-05-12.
+function isDate(value) {
   if (typeof value !== "string" ||
-      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value) ||
+      !/^\d{4}-\d\d-\d\d(?:T\d\d:\d\d:\d\dZ)?$/.test(value) ||
       !Number.isFinite(Date.parse(value))) return false;
-  return new Date(value).toISOString() === value.replace("Z", ".000Z");
+  return new Date(value).toISOString().startsWith(value.replace("Z", ""));
+}
+
+// Two days are compared as they are. Next to a time, a day is the one at the place of publication.
+// It can begin 14 hours earlier and end 12 hours later than in UTC.
+const HOUR = 3600000;
+function isBefore({ published: a }, { published: b }) {
+  if (!a || !b) return false;
+  if (a.length === b.length) return a < b;
+  return a.length > b.length
+    ? Date.parse(a) < Date.parse(b) - 14 * HOUR
+    : Date.parse(a) + 36 * HOUR <= Date.parse(b);
 }
 
 function prepare(rows) {
@@ -27,8 +39,8 @@ function prepare(rows) {
     ids.add(id);
     if (Object.keys(row).some(key => !fields.has(key))) throw Error("Unexpected field on " + id);
     if (typeof text !== "string") throw Error("Expected plain text on " + id);
-    if (published !== null && !timestamp(published))
-      throw Error("Expected a UTC timestamp like 2026-01-01T12:00:00Z on " + id);
+    if (published !== null && !isDate(published))
+      throw Error("Expected a day like 2026-01-01 or a UTC timestamp like 2026-01-01T12:00:00Z on " + id);
     if (!Array.isArray(credits) || credits.length >= rows.length || new Set(credits).size !== credits.length)
       throw Error("Expected a list of distinct source IDs in credits on " + id);
 
@@ -143,8 +155,7 @@ function compare(a, b, excerpts) {
   const quotesOnly = !sameWords && others < MIN_WORDS && others <= SUBSTANTIAL * (shorter - quotedWords);
   const different = differences(a, b, runs);
   const shown = (doc, part) => part && excerpts ? { ...part, preview: quote(doc, part) } : part;
-  const earlier = a.published && b.published && a.published !== b.published
-    ? (a.published < b.published ? a.id : b.id) : null;
+  const earlier = isBefore(a, b) ? a.id : isBefore(b, a) ? b.id : null;
   return {
     ids: [a.id, b.id], sameWords,
     level: quotesOnly ? "quotes" : words >= SUBSTANTIAL * shorter ? "substantial" : "partial",
@@ -177,7 +188,7 @@ function auditCredits(documents) {
       from: from.id, to: id,
       matched: from.matches.includes(id),
       circular: reaches(id, from.id, new Set()),
-      laterCredit: Boolean(from.published && to.published && from.published < to.published)
+      laterCredit: isBefore(from, to)
     };
   }));
 }

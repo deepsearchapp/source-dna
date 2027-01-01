@@ -89,6 +89,22 @@ test("dates and supplied credit remain separate from wording", () => {
   assert.equal(compare(a, a).pairs[0].earlier, null);
 });
 
+test("a day without a time gives an order only if it is clear", () => {
+  const earlier = (x, y) => trace([{ id: "x", text: a, published: x }, { id: "y", text: a, published: y }]).pairs[0].earlier;
+  assert.equal(earlier("2026-05-12", "2026-05-13"), "x");
+  assert.equal(earlier("2027-01-01", "2026-12-31"), "y");
+  assert.equal(earlier("2026-05-12", "2026-05-12"), null);
+  // Somewhere on earth, 12 May lasts from 10:00 UTC on 11 May to 12:00 UTC on 13 May.
+  assert.equal(earlier("2026-05-12", "2026-05-13T11:59:59Z"), null);
+  assert.equal(earlier("2026-05-12", "2026-05-13T12:00:00Z"), "x");
+  assert.equal(earlier("2026-05-11T10:00:00Z", "2026-05-12"), null);
+  assert.equal(earlier("2026-05-11T09:59:59Z", "2026-05-12"), "x");
+
+  const { attributions } = trace([{ id: "x", text: a, credits: ["y"], published: "2026-05-12" },
+    { id: "y", text: a, credits: ["x"], published: "2026-05-13" }]);
+  assert.deepEqual(attributions.map(edge => edge.laterCredit), [true, false]);
+});
+
 test("indirect circular credits even with no overlap", () => {
   const r = trace([{ id: "x", text: a, credits: ["y"] }, { id: "y", text: b, credits: ["z"] },
     { id: "z", text: words("c"), credits: ["x"] }]);
@@ -99,7 +115,8 @@ test("indirect circular credits even with no overlap", () => {
 test("reject invalid metadata rather than dropping it", () => {
   for (const override of [{ id: "y" }, { id: "bad\nname" }, { text: "..." }, { file: "file" },
     { credits: ["x"] }, { credits: ["missing"] }, { credits: ["y", "y"] },
-    { published: "2025-02-29T00:00:00Z" }, { published: "noon" }]) {
+    { published: "2025-02-29T00:00:00Z" }, { published: "noon" }, { published: "2025-02-29" },
+    { published: "2025-02" }, { published: "2025-02-28Z" }, { published: 20250228 }]) {
     assert.throws(() => trace([{ id: "x", text: a, ...override }, { id: "y", text: b }]));
   }
 });

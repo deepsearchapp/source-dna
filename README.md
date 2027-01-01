@@ -63,8 +63,8 @@ The second command intentionally exits 1 because the example has matches.
 | --- | --- |
 | `id` | Unique label of 1–64 ASCII letters, digits, dots, underscores or dashes. Begin with a letter or digit. |
 | `text` | Plain article body. Each record needs at least one word. |
-| `published` | Optional UTC timestamp such as `2026-05-10T07:00:00Z`. Omit or use null for unknown. |
-| `credits` | Optional list of other IDs explicitly credited in this article. Enter these yourself. |
+| `published` | Optional day such as `2026-05-10`, or UTC timestamp such as `2026-05-10T07:00:00Z` if you know the time. Omit or use null for unknown. |
+| `credits` | Optional list of other IDs that this article names as a source, directly or by their publisher. Enter these yourself. |
 
 The CLI reads 2–40 documents, up to 2 MiB and 100,000 words in total. A token may contain up to 512 UTF-16 code units. It never fetches links or follows paths from JSON. Reports contain IDs, credits and dates. File paths and article text stay out of the report unless you put them in labels or show words with `--excerpts`. Treat reports as sensitive.
 
@@ -87,8 +87,8 @@ A roundup can match two unrelated stories. Source DNA compares each pair directl
 `--json` emits one `source-dna/1` object. Fields include the active `rules` and three lists.
 
 - `documents` carries per-source totals, matches and the union of shared positions across reported pairs. `quotedWords` counts those inside quotation marks in one of the texts. `limited` marks a text too short or repetitive to match its own copy.
-- `pairs` keeps counts in `ids` order. `sameWords` means the complete normalized sequences agree. `earlier` is the ID with the earlier supplied date or null for a tie or missing date. `passages` shows the three longest at most, with the shared words as `length` and inclusive, one-based line and word ranges on both sides. `runs` counts all runs without a change, and `evidence` shows the three longest of them in the same way. `quotedWords` counts shared words inside quotation marks. `differences` lists the first 50 places with words that are not shared, with the ranges on both sides. `left` or `right` is null if only the other text has words there. `moreDifferences` counts the other places. `--excerpts` adds a `preview` of up to 16 words, for a span from the left side without punctuation, and for a difference from both sides as written.
-- `attributions` lists every declared credit, including those with no matching text. Check `matched`, `circular` and `laterCredit` (the credited article has a later timestamp). These checks use supplied metadata and cannot authenticate it.
+- `pairs` keeps counts in `ids` order. `sameWords` means the complete normalized sequences agree. `earlier` is the ID with the earlier supplied date, or null if a date is missing or the order isn't clear, as for two texts from the same day. Next to a timestamp, a day counts as the day at the place of publication, wherever that is. `passages` shows the three longest at most, with the shared words as `length` and inclusive, one-based line and word ranges on both sides. `runs` counts all runs without a change, and `evidence` shows the three longest of them in the same way. `quotedWords` counts shared words inside quotation marks. `differences` lists the first 50 places with words that are not shared, with the ranges on both sides. `left` or `right` is null if only the other text has words there. `moreDifferences` counts the other places. `--excerpts` adds a `preview` of up to 16 words, for a span from the left side without punctuation, and for a difference from both sides as written.
+- `attributions` lists every declared credit, including those with no matching text. Check `matched`, `circular` and `laterCredit` (the credited article has a later date). These checks use supplied metadata and cannot authenticate it.
 
 Normal success exits 0. With `--check`, any qualifying pair exits 1, otherwise limited input exits 3, otherwise 0. Credit flags alone do not change the exit code. Invalid input exits 2 with an error on stderr, also in JSON when requested.
 
