@@ -56,8 +56,11 @@ async function input(command, args) {
 
 function display({ documents, pairs, attributions, caution }) {
   const result = [documents.length + " documents · " + pairs.length + (pairs.length === 1 ? " matching pair" : " matching pairs"), ""];
+  const inMarks = ({ quotedWords }) => quotedWords ? "  " + quotedWords + " in quotation marks" : "";
+  const size = ({ words: [first, last] }) => last - first + 1;
+  const edited = ({ length, left, right }) => Math.max(size(left), size(right)) > length;
   for (const d of documents) {
-    result.push(d.id + "  " + d.sharedWords + "/" + d.words + " words shared" +
+    result.push(d.id + "  " + d.sharedWords + "/" + d.words + " words shared" + inMarks(d) +
       (d.limited ? "  [limited input]" : "") +
       (d.credits.length ? "  credits " + d.credits.join(", ") : ""));
   }
@@ -70,13 +73,16 @@ function display({ documents, pairs, attributions, caution }) {
   }
   for (const p of pairs) {
     const amount = p.coveredWords.map((n, i) => n + "/" + p.totalWords[i]).join(" and ");
-    result.push("", p.ids.join(" ↔ ") + "  " + (p.sameWords ? "same word sequence" : p.level) + "  " + amount +
+    const level = p.sameWords ? "same word sequence" : p.level === "quotes" ? "quotes only" : p.level;
+    result.push("", p.ids.join(" ↔ ") + "  " + level + "  " + amount + inMarks(p) +
       (p.earlier ? "  earlier date on " + p.earlier : "  order unknown"));
-    for (const e of p.evidence) {
+    for (const e of p.passages) {
       const location = side => "L" + [...new Set(side.lines)].join("–") + " words " + side.words.join("–");
-      result.push("  " + location(e.left) + " ↔ " + location(e.right));
-      if (e.preview) result.push("    " + e.preview + (e.length > 16 ? " …" : ""));
+      result.push("  " + location(e.left) + " ↔ " + location(e.right) + (edited(e) ? "  " + e.length + " shared" : "") + inMarks(e));
+      if (e.preview) result.push("    " + e.preview + (size(e.left) > 16 ? " …" : ""));
     }
+    if (p.passages.some(edited))
+      result.push("  Longest runs without a change  " + p.evidence.map(e => e.left.words.join("–") + " ↔ " + e.right.words.join("–")).join(", "));
   }
   return [...result, "", caution].join("\n");
 }

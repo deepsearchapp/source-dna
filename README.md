@@ -56,21 +56,23 @@ The CLI reads 2–40 documents, up to 2 MiB and 100,000 words in total. A token 
 
 ## How to read a match
 
-Take the pair `wire ↔ radio`. The first passage spans words 1–29 of the wire and 5–33 of the script. Open the original lines to see punctuation, context and any edits around the match. Check the byline, credit and publication history before counting separate confirmations.
+Take the pair `wire ↔ radio`. The passage spans words 1–47 of the wire and 5–47 of the script, and 42 of them are shared. The longest runs without a change show where the script was edited, after word 29 of the wire. Open the original lines to see punctuation, context and the edits. Check the byline, credit and publication history before counting separate confirmations.
 
 1. Split on punctuation and whitespace, keeping runs of Unicode letters, numbers and combining marks. Normalize each word to NFC and lowercase it.
-2. Align windows of eight consecutive words that occur once on each side. Join overlapping or adjacent windows if they advance together, so a phrase that occurs twice doesn't split the passage around it. This can recover sections that changed order.
-3. Require at least 12 matching unique windows and 24 covered word positions on each side. When the full word sequences agree and there are enough anchors, include repeated sections too. Otherwise ambiguous windows are skipped.
-4. Count each position once. A pair is `substantial` if the passages cover at least 55% of **either** text, so a short bulletin inside a long roundup can qualify. Other reported pairs are `partial`. These are review thresholds, not probabilities.
+2. Find runs of equal words. A pair of neighboring words that occurs once on each side starts a run, which extends in both directions as far as the words agree. This can recover sections that changed order.
+3. Join runs in the same order with at most 12 words between them into a passage, so a word changed, left out or misread by a scanner every few words doesn't hide a copy. A passage is worth its shared words, minus 0.5 for each change and 0.4 for each changed word. It counts from a worth of 8.
+4. Require 24 shared words and passages that are worth 12 together after subtracting 7 from each. One exact passage of 24 words is enough, three separate phrases of eight words are not. When the full word sequences agree, include repeated sections too. Otherwise a passage that occurs twice in one text is skipped.
+5. Count each position once. A pair is `substantial` if the passages cover at least 55% of **either** text, so a short bulletin inside a long roundup can qualify. Other reported pairs are `partial`. These are review thresholds, not probabilities.
+6. Look for quotation marks around the shared words, because two reporters who quote the same statement share its words without sharing a story. A pair is `quotes` if fewer than 24 shared words are outside the marks and they cover at most 55% of the rest of the shorter text.
 
-A roundup can match two unrelated stories. Source DNA compares each pair directly and never merges stories through a third article. Long quotes and boilerplate can trigger a match. Paraphrases, translations, repetitive material and languages without clear word boundaries can escape detection. Word matching ignores punctuation and case, so check amounts and negations by hand. Shared text alone cannot identify the original publisher or prove copying. A missing match leaves independence unresolved.
+A roundup can match two unrelated stories. Source DNA compares each pair directly and never merges stories through a third article. Boilerplate can trigger a match, and so can a quote without quotation marks. Paraphrases, translations, repetitive material and languages without clear word boundaries can escape detection. Word matching ignores punctuation and case, so check amounts and negations by hand. Shared text alone cannot identify the original publisher or prove copying. A missing match leaves independence unresolved.
 
 ### JSON contract and automation
 
 `--json` emits one `source-dna/1` object. Fields include the active `rules` and three lists.
 
-- `documents` carries per-source totals, matches and the union of shared positions across reported pairs. `limited` marks too few words or unique windows to qualify.
-- `pairs` keeps counts in `ids` order. `sameWords` means the complete normalized sequences agree. `earlier` is the ID with the earlier supplied date or null for a tie or missing date. `runs` counts all aligned spans. `evidence` shows the three longest at most, with inclusive, one-based line and word ranges on both sides. `--excerpts` adds up to 16 words from the left side per span, without punctuation.
+- `documents` carries per-source totals, matches and the union of shared positions across reported pairs. `quotedWords` counts those inside quotation marks in one of the texts. `limited` marks a text too short or repetitive to match its own copy.
+- `pairs` keeps counts in `ids` order. `sameWords` means the complete normalized sequences agree. `earlier` is the ID with the earlier supplied date or null for a tie or missing date. `passages` shows the three longest at most, with the shared words as `length` and inclusive, one-based line and word ranges on both sides. `runs` counts all runs without a change, and `evidence` shows the three longest of them in the same way. `quotedWords` counts shared words inside quotation marks. `--excerpts` adds up to 16 words from the left side per span, without punctuation.
 - `attributions` lists every declared credit, including those with no matching text. Check `matched`, `circular` and `laterCredit` (the credited article has a later timestamp). These checks use supplied metadata and cannot authenticate it.
 
 Normal success exits 0. With `--check`, any qualifying pair exits 1, otherwise limited input exits 3, otherwise 0. Credit flags alone do not change the exit code. Invalid input exits 2 with an error on stderr, also in JSON when requested.

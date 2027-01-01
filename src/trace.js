@@ -1,8 +1,8 @@
-// An anchor is a sequence of words with exactly one position in each text.
-// Repeated sequences cannot reliably align two passages.
-const WIDTH = 8;
+import { findPassages, rules, windows } from "./passages.js";
+import { quotations } from "./quotes.js";
+
 const MIN_WORDS = 24;
-const MIN_ANCHORS = 12;
+const MIN_WORTH = 12;
 const SUBSTANTIAL = 0.55;
 const limits = { documents: 40, words: 100000 };
 const fields = new Set(["id", "text", "published", "credits"]);
@@ -33,22 +33,21 @@ function prepare(rows) {
       throw Error("Expected a list of distinct source IDs in credits on " + id);
 
     const tokens = [];
-    let lineNumber = 0;
-    for (const line of text.split(/\r\n?|\n|\u2028|\u2029/u)) {
-      lineNumber++;
-      for (const [raw] of line.matchAll(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu)) {
-        if (++count > limits.words) throw Error("Limit exceeded (100000 words total).");
-        if (raw.length > 512) throw Error("Oversized token on " + id + ". Use plain article text.");
-        tokens.push({ raw, key: raw.normalize("NFC").toLowerCase(), line: lineNumber });
-      }
+    // A soft hyphen only shows where a word may break at the end of a line.
+    const plain = text.replace(/\r\n?|\u2028|\u2029/gu, "\n").replaceAll("\u00ad", "");
+    let line = 1;
+    for (const { 0: raw, index } of plain.matchAll(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*|\n/gu)) {
+      if (raw === "\n") { line++; continue; }
+      if (++count > limits.words) throw Error("Limit exceeded (100000 words total).");
+      if (raw.length > 512) throw Error("Oversized token on " + id + ". Use plain article text.");
+      tokens.push({ raw, index, line });
     }
     if (!tokens.length) throw Error("No words on " + id);
-    const anchors = new Map();
-    for (let i = 0; i <= tokens.length - WIDTH; i++) {
-      const key = tokens.slice(i, i + WIDTH).map(t => t.key).join(" ");
-      anchors.set(key, anchors.has(key) ? -1 : i);
-    }
-    return { id, published, credits, tokens, anchors, shared: new Uint8Array(tokens.length) };
+    const inside = quotations(plain);
+    for (const token of tokens) token.quoted = inside[token.index];
+    const words = tokens.map(t => t.raw.normalize("NFC").toLowerCase());
+    return { id, published, credits, tokens, words, windows: windows(words),
+      shared: new Uint8Array(words.length), quoted: new Uint8Array(words.length) };
   });
   for (const doc of docs)
     if (doc.credits.some(id => id === doc.id || !ids.has(id)))
@@ -67,58 +66,63 @@ function covered(mask) {
   return mask.reduce((total, bit) => total + bit, 0);
 }
 
+const total = (list, key) => list.reduce((sum, item) => sum + item[key], 0);
+
+// The first seven words of a passage add nothing, so a few common phrases are not enough.
+function qualifies(passages) {
+  const worth = total(passages, "worth") - passages.length * (rules.minPassage - 1);
+  return worth >= MIN_WORTH && total(passages.flatMap(p => p.runs), "n") >= MIN_WORDS;
+}
+
+// The three spans with the most shared words. A span reaches from its first run to its last.
+function longest(a, b, spans, excerpts) {
+  return spans.map(runs => ({ runs, length: total(runs, "n"), quoted: total(runs, "quoted") }))
+    .sort((x, y) => y.length - x.length || x.runs[0].i - y.runs[0].i)
+    .slice(0, 3)
+    .map(({ runs, length, quoted }) => {
+      const { i, j } = runs[0], last = runs.at(-1);
+      const left = range(a, i, last.i + last.n - i), right = range(b, j, last.j + last.n - j);
+      return {
+        length, left, right,
+        ...(quoted ? { quotedWords: quoted } : {}),
+        ...(excerpts ? { preview: a.tokens.slice(i, Math.min(i + 16, left.words[1])).map(t => t.raw).join(" ") } : {})
+      };
+    });
+}
+
 function compare(a, b, excerpts) {
-  const hits = [];
-  let anchors = 0;
-  // Map insertion order follows the left document. Windows that overlap or touch
-  // at the same offset on BOTH sides extend a run, so a phrase that occurs twice
-  // does not split it. Edits and rearrangements split the evidence.
-  for (const [key, i] of a.anchors) {
-    if (i < 0) continue;
-    const j = b.anchors.get(key);
-    if (j === undefined || j < 0) continue;
-    anchors++;
-    const prev = hits.at(-1);
-    if (prev && i - prev.i === j - prev.j && i <= prev.i + prev.n)
-      prev.n = i - prev.i + WIDTH;
-    else hits.push({ i, j, n: WIDTH });
-  }
-  if (anchors < MIN_ANCHORS) return;
+  const passages = findPassages(a, b);
+  if (!qualifies(passages)) return;
   // If the complete sequence is identical there is no ambiguity about
-  // alignment, including repeated sections between unique anchors.
-  const sameWords = a.tokens.length === b.tokens.length &&
-    a.tokens.every((t, i) => t.key === b.tokens[i].key);
-  if (sameWords) {
-    hits.length = 0;
-    hits.push({ i: 0, j: 0, n: a.tokens.length });
+  // alignment, including repeated sections between unique windows.
+  const sameWords = a.words.length === b.words.length && a.words.every((word, i) => word === b.words[i]);
+  const spans = sameWords ? [[{ i: 0, j: 0, n: a.words.length }]] : passages.map(p => p.runs);
+  const runs = spans.flat();
+  for (const run of runs) {
+    run.quoted = 0;
+    for (let i = run.i, j = run.j; i < run.i + run.n; i++, j++) {
+      a.shared[i] = b.shared[j] = 1;
+      if (!a.tokens[i].quoted && !b.tokens[j].quoted) continue;
+      a.quoted[i] = b.quoted[j] = 1;
+      run.quoted++;
+    }
   }
-  const left = new Uint8Array(a.tokens.length);
-  const right = new Uint8Array(b.tokens.length);
-  for (const { i, j, n } of hits) {
-    left.fill(1, i, i + n);
-    right.fill(1, j, j + n);
-  }
-  const counts = [covered(left), covered(right)];
-  if (Math.min(...counts) < MIN_WORDS) return;
-  const ratios = [counts[0] / left.length, counts[1] / right.length];
-  for (const { i, j, n } of hits) {
-    a.shared.fill(1, i, i + n);
-    b.shared.fill(1, j, j + n);
-  }
-  hits.sort((x, y) => y.n - x.n || x.i - y.i);
+  const words = total(runs, "n"), quotedWords = total(runs, "quoted");
+  // The other shared words have to be few, and also a small part of the shorter text.
+  const shorter = Math.min(a.words.length, b.words.length), others = words - quotedWords;
+  const quotesOnly = !sameWords && others < MIN_WORDS && others <= SUBSTANTIAL * (shorter - quotedWords);
   const earlier = a.published && b.published && a.published !== b.published
     ? (a.published < b.published ? a.id : b.id) : null;
   return {
     ids: [a.id, b.id], sameWords,
-    level: Math.max(...ratios) >= SUBSTANTIAL ? "substantial" : "partial",
-    coveredWords: counts,
-    totalWords: [left.length, right.length],
+    level: quotesOnly ? "quotes" : words >= SUBSTANTIAL * shorter ? "substantial" : "partial",
+    coveredWords: [words, words],
+    totalWords: [a.words.length, b.words.length],
+    quotedWords,
     earlier,
-    runs: hits.length,
-    evidence: hits.slice(0, 3).map(({ i, j, n }) => ({
-      length: n, left: range(a, i, n), right: range(b, j, n),
-      ...(excerpts ? { preview: a.tokens.slice(i, i + Math.min(n, 16)).map(t => t.raw).join(" ") } : {})
-    }))
+    passages: longest(a, b, spans, excerpts),
+    runs: runs.length,
+    evidence: longest(a, b, runs.map(run => [run]), excerpts)
   };
 }
 
@@ -152,14 +156,15 @@ export function trace(rows, { excerpts = false } = {}) {
       if (pair) pairs.push(pair);
     }
   }
-  const documents = docs.map(({ id, tokens, published, shared, credits, anchors }) => ({
-    id, published, credits, words: tokens.length, sharedWords: covered(shared),
-    limited: tokens.length < MIN_WORDS || [...anchors.values()].filter(i => i >= 0).length < MIN_ANCHORS,
-    matches: pairs.filter(p => p.ids.includes(id)).map(p => p.ids.find(other => other !== id))
+  const documents = docs.map(doc => ({
+    id: doc.id, published: doc.published, credits: doc.credits,
+    words: doc.words.length, sharedWords: covered(doc.shared), quotedWords: covered(doc.quoted),
+    limited: !qualifies(findPassages(doc, doc)),
+    matches: pairs.filter(p => p.ids.includes(doc.id)).map(p => p.ids.find(other => other !== doc.id))
   }));
   return {
     schema: "source-dna/1",
-    rules: { window: WIDTH, minAnchors: MIN_ANCHORS, minWords: MIN_WORDS, substantial: SUBSTANTIAL },
+    rules: { ...rules, minWorth: MIN_WORTH, minWords: MIN_WORDS, substantial: SUBSTANTIAL },
     documents, pairs, attributions: auditCredits(documents),
     caution: "Shared wording alone cannot establish authorship, direction or independent reporting."
   };

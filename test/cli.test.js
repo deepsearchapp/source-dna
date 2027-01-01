@@ -26,6 +26,23 @@ test("opt-in previews and check exit", () => {
   assert.match(r.stdout, /L2–3 words 8–54/);
 });
 
+test("an edited passage shows its range and its longest runs", () => {
+  const { stdout } = run(["demo"]);
+  assert.match(stdout, /L1–2 words 1–47 ↔ L1–2 words 5–47  42 shared\n/);
+  assert.match(stdout, /Longest runs without a change  1–29 ↔ 5–33, 35–47 ↔ 35–47\n/);
+  assert.equal(stdout.split("Longest runs").length, 3);
+});
+
+test("the report names shared quotations", () => {
+  const quote = Array.from({ length: 30 }, (_, i) => "q" + i).join(" ");
+  const input = JSON.stringify([{ id: "a", text: "He said, “" + quote + ".”" }, { id: "b", text: "“" + quote + ",” said the mayor." }]);
+  const r = run(["trace", "-", "--check"], input);
+  assert.equal(r.status, 1);
+  assert.match(r.stdout, /a  30\/32 words shared  30 in quotation marks\n/);
+  assert.match(r.stdout, /a ↔ b  quotes only  30\/32 and 30\/33  30 in quotation marks  order unknown\n/);
+  assert.match(r.stdout, /L1 words 3–32 ↔ L1 words 1–30  30 in quotation marks\n/);
+});
+
 test("stdin with insufficient evidence", () => {
   const r = run(["trace", "-", "--check"], JSON.stringify([{ id: "a", text: "yes" }, { id: "b", text: "no" }]));
   assert.equal(r.status, 3);

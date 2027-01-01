@@ -119,3 +119,46 @@ test("full sequence equality recovers ambiguous regions between unique anchors",
   assert.equal(p.runs, 1);
   assert.equal(compare(a, a + " extra").pairs[0].sameWords, false);
 });
+
+test("a change every few words does not hide a copy", () => {
+  const text = words("k", 60).split(" ");
+  const edited = text.map((word, i) => i % 5 === 4 ? "x" + i : word).join(" ");
+  const [p] = compare(text.join(" "), "lead " + edited).pairs;
+  assert.deepEqual([p.level, p.coveredWords, p.runs], ["substantial", [48, 48], 12]);
+  assert.deepEqual(p.passages, [{ length: 48,
+    left: { words: [1, 59], lines: [1, 1] }, right: { words: [2, 60], lines: [1, 1] } }]);
+  assert.deepEqual(p.evidence.map(e => e.left.words), [[1, 4], [6, 9], [11, 14]]);
+  // A word left out on one side and a sentence added on the other belong to the same passage.
+  const cut = text.filter((_, i) => i !== 9).join(" ").replace("k20", words("new", 11) + " k20");
+  assert.deepEqual(compare(text.join(" "), cut).pairs[0].passages.map(p => [p.length, p.left.words, p.right.words]),
+    [[59, [1, 60], [1, 70]]]);
+});
+
+test("soft hyphens do not change a word", () => {
+  assert.equal(compare("Ozeandampfer " + a, "Ozean\u00addampfer " + a).pairs[0].sameWords, true);
+});
+
+test("common phrases far apart are not a match", () => {
+  const phrases = (n, size, other) => Array.from({ length: n }, (_, i) =>
+    words("same" + i + "x", size) + " " + words(other + i + "x", 13)).join(" ");
+  assert.equal(compare(phrases(12, 7, "a"), phrases(12, 7, "b")).pairs.length, 0);
+  assert.equal(compare(phrases(3, 8, "a"), phrases(3, 8, "b")).pairs.length, 0);
+  assert.deepEqual(compare(phrases(3, 11, "a"), phrases(3, 11, "b")).pairs[0].passages.map(p => p.left.words),
+    [[1, 11], [25, 35], [49, 59]]);
+});
+
+test("a statement in quotation marks is not a shared story", () => {
+  const quote = words("q", 30);
+  const r = compare(a + ' "' + quote + '," she said.', b + " “" + quote + "” " + words("c"));
+  assert.deepEqual([r.pairs[0].level, r.pairs[0].quotedWords, r.pairs[0].evidence[0].quotedWords], ["quotes", 30, 30]);
+  assert.deepEqual(r.documents.map(d => d.quotedWords), [30, 30]);
+  // One of the articles can print the statement without the marks.
+  assert.equal(compare(a + " “" + quote + "”", quote + " " + b).pairs[0].level, "quotes");
+  const [copy] = compare(a + " “" + quote + "”", a + " “" + quote + "” " + b).pairs;
+  assert.deepEqual([copy.level, copy.coveredWords, copy.quotedWords], ["substantial", [60, 60], 30]);
+  assert.equal(compare("“" + quote + "”", "“" + quote + "”").pairs[0].level, "substantial");
+  assert.equal("quotedWords" in compare(a, a).pairs[0].evidence[0], false);
+  // One changed word does not turn a short report into a quotation.
+  const brief = "“" + quote + "” " + words("d", 12);
+  assert.equal(compare(brief, brief.replace("d5", "x")).pairs[0].level, "substantial");
+});
