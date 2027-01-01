@@ -134,6 +134,38 @@ test("a change every few words does not hide a copy", () => {
     [[59, [1, 60], [1, 70]]]);
 });
 
+test("everything that is not shared is listed in the order of the left text", () => {
+  const places = p => p.differences.map(({ left, right }) => [left?.words ?? null, right?.words ?? null]);
+  const c = words("c"), left = ["lead in", a, "is not", b, words("cut", 40), c].join(" ");
+  const [p] = compare(left, [a, "was", b, c, "The end"].join("\n")).pairs;
+  assert.deepEqual(p.differences, [
+    { left: { words: [1, 2], lines: [1, 1] }, right: null },
+    { left: { words: [33, 34], lines: [1, 1] }, right: { words: [31, 31], lines: [2, 2] } },
+    { left: { words: [65, 104], lines: [1, 1] }, right: null },
+    { left: null, right: { words: [92, 93], lines: [5, 5] } }
+  ]);
+  assert.equal(p.moreDifferences, 0);
+  // Sections in another order have no common place for the words around them.
+  assert.deepEqual(places(compare([a, "x", b, "y", c].join(" "), [c, "v", a, "w", b].join(" ")).pairs[0]),
+    [[[31, 31], [62, 62]], [[62, 62], null], [null, [31, 31]]]);
+  assert.deepEqual(places(compare(a, a.toUpperCase()).pairs[0]), []);
+});
+
+test("a long list of differences is cut and says so", () => {
+  const text = words("k", 366).split(" ");
+  const [p] = compare(text.join(" "), text.map((word, i) => i % 6 === 5 ? "x" + i : word).join(" ")).pairs;
+  assert.deepEqual([p.differences.length, p.moreDifferences], [50, 11]);
+  assert.deepEqual(p.differences[49].left.words, [300, 300]);
+});
+
+test("a preview shows the whole word or amount, and nothing that controls a terminal", () => {
+  const texts = [a + " The mayor can’t pay $1,500 a day. " + b, a + " The mayor can pay\n$1,600\u001b\u202e a day. " + b + " " + words("end", 20)];
+  const rows = texts.map((text, i) => ({ id: String(i), text }));
+  const previews = options => trace(rows, options).pairs[0].differences.map(d => [d.left?.preview, d.right?.preview]);
+  assert.deepEqual(previews({ excerpts: true }), [["can’t", undefined], ["$1,500", "$1,600"], [undefined, words("end", 16)]]);
+  assert.deepEqual(previews(), [[undefined, undefined], [undefined, undefined], [undefined, undefined]]);
+});
+
 test("soft hyphens do not change a word", () => {
   assert.equal(compare("Ozeandampfer " + a, "Ozean\u00addampfer " + a).pairs[0].sameWords, true);
 });

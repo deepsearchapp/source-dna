@@ -36,6 +36,14 @@ test("an edited passage shows its range and its longest runs", () => {
   assert.equal(stdout.split("Longest runs").length, 3);
 });
 
+test("differences name their places and show words only on request", () => {
+  assert.match(run(["demo"]).stdout, /Differences\n {4}– ↔ L1 words 1–4\n {4}L2 words 30–34 ↔ L2 word 34\n\n/);
+  assert.match(run(["demo", "--excerpts"]).stdout, /L2 words 30–34 ↔ L2 word 34\n {6}runs until the last Friday ↔ ends\n/);
+  const text = Array.from({ length: 72 }, (_, i) => "k" + i), input = JSON.stringify([{ id: "a", text: text.join(" ") },
+    { id: "b", text: text.map((word, i) => i % 6 === 5 ? "x" + i : word).join(" ") }]);
+  assert.match(run(["trace", "-"], input).stdout, / {4}L1 word 60 ↔ L1 word 60\n {4}2 more, see --json\n/);
+});
+
 test("the report names shared quotations", () => {
   const quote = Array.from({ length: 30 }, (_, i) => "q" + i).join(" ");
   const input = JSON.stringify([{ id: "a", text: "He said, “" + quote + ".”" }, { id: "b", text: "“" + quote + ",” said the mayor." }]);

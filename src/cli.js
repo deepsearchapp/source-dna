@@ -11,7 +11,7 @@ const help = `Source DNA • compare saved articles locally
   source-dna files first.txt next.txt   IDs follow argument order (doc1, doc2…)
 
   --json         machine-readable report
-  --excerpts     include up to 16 words per passage, punctuation removed
+  --excerpts     include up to 16 words per passage and per difference
   --check        exit 1 for any reported overlap, 3 for limited input alone
   --version      print version
   --help         show this help
@@ -64,6 +64,9 @@ function display({ documents, pairs, attributions, caution }) {
   const inMarks = ({ quotedWords }) => quotedWords ? "  " + quotedWords + " in quotation marks" : "";
   const size = ({ words: [first, last] }) => last - first + 1;
   const edited = ({ length, left, right }) => Math.max(size(left), size(right)) > length;
+  const span = ([first, last]) => first === last ? first : first + "–" + last;
+  const location = side => side ? "L" + span(side.lines) + (size(side) > 1 ? " words " : " word ") + span(side.words) : "–";
+  const preview = side => side ? side.preview + (size(side) > 16 ? " …" : "") : "–";
   for (const d of documents) {
     result.push(d.id + "  " + d.sharedWords + "/" + d.words + " words shared" + inMarks(d) +
       (d.limited ? "  [limited input]" : "") +
@@ -82,12 +85,18 @@ function display({ documents, pairs, attributions, caution }) {
     result.push("", p.ids.join(" ↔ ") + "  " + level + "  " + amount + inMarks(p) +
       (p.earlier ? "  earlier date on " + p.earlier : "  order unknown"));
     for (const e of p.passages) {
-      const location = side => "L" + [...new Set(side.lines)].join("–") + " words " + side.words.join("–");
       result.push("  " + location(e.left) + " ↔ " + location(e.right) + (edited(e) ? "  " + e.length + " shared" : "") + inMarks(e));
-      if (e.preview) result.push("    " + e.preview + (size(e.left) > 16 ? " …" : ""));
+      if (e.preview) result.push("    " + preview({ ...e.left, preview: e.preview }));
     }
     if (p.passages.some(edited))
       result.push("  Longest runs without a change  " + p.evidence.map(e => e.left.words.join("–") + " ↔ " + e.right.words.join("–")).join(", "));
+    if (p.differences.length) result.push("  Differences");
+    for (const { left, right } of p.differences.slice(0, 10)) {
+      result.push("    " + location(left) + " ↔ " + location(right));
+      if ((left ?? right).preview) result.push("      " + preview(left) + " ↔ " + preview(right));
+    }
+    const more = p.differences.length + p.moreDifferences - 10;
+    if (more > 0) result.push("    " + more + " more, see --json");
   }
   return [...result, "", caution].join("\n");
 }
