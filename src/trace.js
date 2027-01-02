@@ -7,6 +7,21 @@ const SUBSTANTIAL = 0.55;
 const limits = { documents: 40, words: 100000, differences: 50 };
 const fields = new Set(["id", "text", "published", "credits"]);
 
+// These scripts have no spaces between words, so a dictionary that comes with Node.js finds the words.
+const scripts = ["Han", "Hiragana", "Katakana", "Thai", "Lao", "Khmer", "Myanmar"].map(name => "\\p{Script=" + name + "}").join("");
+const unspaced = new RegExp("[" + scripts + "]", "u");
+const dictionary = new Intl.Segmenter(undefined, { granularity: "word" });
+// What belongs to a word on its left and right, up to the next space or the next word of such a script.
+const partBefore = new RegExp("[^\\s" + scripts + "]*$", "u"), partAfter = new RegExp("^[^\\s" + scripts + "]*", "u");
+
+// The words and line breaks of a text.
+function* split(text) {
+  for (const { 0: raw, index } of text.matchAll(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*|\n/gu)) {
+    if (!unspaced.test(raw)) yield { raw, index };
+    else for (const part of dictionary.segment(raw)) yield { raw: part.segment, index: index + part.index };
+  }
+}
+
 // A time in UTC such as 2026-05-12T07:00:00Z, or a day such as 2026-05-12.
 function isDate(value) {
   if (typeof value !== "string" ||
@@ -48,7 +63,7 @@ function prepare(rows) {
     // A soft hyphen only shows where a word may break at the end of a line.
     const plain = text.replace(/\r\n?|\u2028|\u2029/gu, "\n").replaceAll("\u00ad", "");
     let line = 1;
-    for (const { 0: raw, index } of plain.matchAll(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*|\n/gu)) {
+    for (const { raw, index } of split(plain)) {
       if (raw === "\n") { line++; continue; }
       if (++count > limits.words) throw Error("Limit exceeded (100000 words total).");
       if (raw.length > 512) throw Error("Oversized token on " + id + ". Use plain article text.");
@@ -57,7 +72,7 @@ function prepare(rows) {
     if (!tokens.length) throw Error("No words on " + id);
     const inside = quotations(plain);
     for (const token of tokens) token.quoted = inside[token.index];
-    const words = tokens.map(t => t.raw.normalize("NFC").toLowerCase());
+    const words = tokens.map(t => t.raw.normalize("NFKC").toLowerCase());
     return { id, published, credits, plain, tokens, words, windows: windows(words),
       shared: new Uint8Array(words.length), quoted: new Uint8Array(words.length) };
   });
@@ -86,6 +101,12 @@ function qualifies(passages) {
   return worth >= MIN_WORTH && total(passages.flatMap(p => p.runs), "n") >= MIN_WORDS;
 }
 
+// Words without the punctuation between them.
+const phrase = tokens => tokens.map(({ raw, index }, k) => {
+  const before = tokens[k - 1];
+  return (before && index > before.index + before.raw.length ? " " : "") + raw;
+}).join("");
+
 // The three spans with the most shared words. A span reaches from its first run to its last.
 function longest(a, b, spans, excerpts) {
   return spans.map(runs => ({ runs, length: total(runs, "n"), quoted: total(runs, "quoted") }))
@@ -97,7 +118,7 @@ function longest(a, b, spans, excerpts) {
       return {
         length, left, right,
         ...(quoted ? { quotedWords: quoted } : {}),
-        ...(excerpts ? { preview: a.tokens.slice(i, Math.min(i + 16, left.words[1])).map(t => t.raw).join(" ") } : {})
+        ...(excerpts ? { preview: phrase(a.tokens.slice(i, Math.min(i + 16, left.words[1]))) } : {})
       };
     });
 }
@@ -106,8 +127,8 @@ function longest(a, b, spans, excerpts) {
 // the whole of it is shown, as in can't or $1,500.
 function quote({ plain, tokens }, { words: [first, last] }) {
   const from = tokens[first - 1].index, end = tokens[Math.min(last, first + 15) - 1], to = end.index + end.raw.length;
-  const [before] = plain.slice(Math.max(from - 12, 0), from).match(/\S*$/);
-  const [after] = plain.slice(to, to + 12).match(/^\S*/);
+  const [before] = plain.slice(Math.max(from - 12, 0), from).match(partBefore);
+  const [after] = plain.slice(to, to + 12).match(partAfter);
   return (before + plain.slice(from, to) + after).replace(/\s+/g, " ").replace(/\p{C}/gu, "").slice(0, 200);
 }
 
