@@ -105,6 +105,36 @@ test("a day without a time gives an order only if it is clear", () => {
   assert.deepEqual(attributions.map(edge => edge.laterCredit), [true, false]);
 });
 
+test("languages without spaces between words", () => {
+  const stories = {
+    Japanese: ["港の渡し船は今年の夏、平日に限り自転車を無料で運ぶ。利用者は乗船前に時計のそばの窓口で緑色の紙の切符を受け取る必要がある。試験運行は八月の最後の金曜日まで続く。船は一度に十二台まで運ぶ。",
+      "港の渡し船はこの夏、平日に限り自転車を無料で運ぶ。利用者は乗船前に時計のそばの窓口で緑の紙の切符を受け取る必要がある。試験運行は八月末まで続く。船は一度に十台まで運ぶ。",
+      "市立図書館は来月から開館時間を一時間延長する。仕事帰りに本を借りたい人が増えたためで、職員は新たに三人採用される。館長は、静かに勉強できる席も二十席ふやすと説明した。"],
+    Chinese: ["港口渡轮今年夏天工作日将免费运送自行车。乘客上船前必须在时钟旁的售票亭领取一张绿色纸质船票。试运行将持续到八月的最后一个星期五。渡轮每次最多可以运送十二辆自行车。",
+      "港口渡轮今夏工作日将免费运送自行车。乘客上船前必须在时钟旁的售票亭领取绿色纸质船票。试运行将持续到八月底。渡轮每次最多可以运送十辆自行车。",
+      "市图书馆下个月起将延长开放时间一小时。馆长解释说，越来越多的人希望下班后借书，因此会新聘三名员工，并增加二十个安静的学习座位。"],
+    Thai: ["เรือข้ามฟากที่ท่าเรือจะบรรทุกจักรยานฟรีในวันธรรมดาของฤดูร้อนนี้ ผู้โดยสารต้องรับตั๋วกระดาษสีเขียวจากบูธข้างนาฬิกาก่อนขึ้นเรือ การทดลองจะดำเนินไปจนถึงวันศุกร์สุดท้ายของเดือนสิงหาคม",
+      "เรือข้ามฟากที่ท่าเรือจะบรรทุกจักรยานฟรีในวันธรรมดาตลอดฤดูร้อนนี้ ผู้โดยสารต้องรับตั๋วกระดาษสีเขียวจากบูธข้างนาฬิกาก่อนขึ้นเรือ การทดลองจะดำเนินไปจนถึงสิ้นเดือนสิงหาคม",
+      "ห้องสมุดประชาชนจะขยายเวลาเปิดทำการอีกหนึ่งชั่วโมงตั้งแต่เดือนหน้า เพราะมีผู้ต้องการยืมหนังสือหลังเลิกงานมากขึ้น ผู้อำนวยการกล่าวว่าจะเพิ่มที่นั่งอ่านหนังสือเงียบอีกยี่สิบที่"]
+  };
+  for (const [language, [original, edited, other]] of Object.entries(stories)) {
+    const r = trace([original, edited, other].map((text, i) => ({ id: "s" + i, text })), { excerpts: true });
+    assert.deepEqual(r.pairs.map(p => [p.ids, p.level]), [[["s0", "s1"], "substantial"]], language);
+    assert.ok(r.documents.every(d => !d.limited), language);
+    // Words that stand together in the text also do in the excerpt.
+    assert.ok(original.replace(/[、。，]/gu, " ").startsWith(r.pairs[0].passages[0].preview), language);
+  }
+  const shown = trace(stories.Japanese.slice(0, 2).map((text, i) => ({ id: "s" + i, text })), { excerpts: true }).pairs[0].differences;
+  assert.ok(shown.some(({ left, right }) => left?.preview.startsWith("十二") && right?.preview.startsWith("十")));
+  assert.ok(shown.every(({ left }) => !left || left.preview.length <= 12));
+});
+
+test("full-width letters and digits equal the usual ones", () => {
+  const wide = text => text.replace(/[a-z\d]/g, sign => String.fromCharCode(sign.charCodeAt(0) + 0xfee0));
+  assert.equal(compare(a, wide(a)).pairs[0].sameWords, true);
+  assert.equal(compare("２０２６年５月１２日 " + a, "2026年5月12日 " + a).pairs[0].sameWords, true);
+});
+
 test("indirect circular credits even with no overlap", () => {
   const r = trace([{ id: "x", text: a, credits: ["y"] }, { id: "y", text: b, credits: ["z"] },
     { id: "z", text: words("c"), credits: ["x"] }]);
